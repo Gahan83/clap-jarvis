@@ -1,47 +1,14 @@
-# Desktop clap → Jarvis-style welcome
+# Desktop clap → voice command
 
-Python script that listens to your default microphone and runs a **double-clap** welcome flow (Spotify, Chrome windows, ElevenLabs voice, Cursor). See constants at the top of `jarvis.py` for behavior and tuning.
+Python script that listens to your default microphone. On a **double clap** it
+records 4s of audio, transcribes it (free Google Web Speech, no API key), and
+runs a matching local action. See `voice_commands.COMMANDS` to add/change commands.
 
 ## Setup
 
-From this project directory:
-
 ```bash
-python -m pip install -r requirements.txt
-```
-
-## Environment variables
-
-The script loads a **`.env` file** in the same folder as `jarvis.py` (via `python-dotenv`). You can also set variables in the shell.
-
-### Required (ElevenLabs welcome line)
-
-| Variable | Purpose |
-| -------- | ------- |
-| `ELEVENLABS_API_KEY` | API key from [ElevenLabs](https://elevenlabs.io). |
-| `ELEVENLABS_VOICE_ID` | Voice ID from the ElevenLabs app (My Voices / library). |
-
-Without these, the welcome speech is skipped (other actions may still run).
-
-### Optional
-
-| Variable | Purpose |
-| -------- | ------- |
-| `ELEVENLABS_MODEL_ID` | TTS model (default in code: `eleven_multilingual_v2`). |
-| `ELEVENLABS_OUTPUT_FORMAT` | e.g. `pcm_24000` (must match playback expectations). |
-| `ELEVENLABS_PCM_SAMPLE_RATE` | Override PCM sample rate if it differs from the format name. |
-| `JARVIS_WELCOME_CACHE_DIR` | Custom folder for cached welcome WAV (default: `.cache/jarvis_welcome/` under the project). |
-| `JARVIS_INPUT_DEVICE` | Optional mic override: **integer** index or **substring** of the device name. If unset, the script uses the Windows default; when that mic is silent, it auto-picks the loudest working input. List devices: `python -c "import sounddevice as sd; print(sd.query_devices())"`. |
-| `CLAUDE_CODE_URL` | URL opened for Claude in Chrome (default: new chat). |
-| `TASARADAR_URL` | URL opened for Tasaradar in Chrome (default: `https://tasaradar.com`). `BINANCE_BTC_URL` is still read as a fallback if set. |
-| `CHROME_NEW_WINDOW_WAIT_S` | Seconds to wait for a new Chrome window on Windows (default `25`). |
-| `CHROME_WINDOW_WIDTH` / `CHROME_WINDOW_HEIGHT` | Windowed Chrome size when not fullscreen. |
-
-Example `.env`:
-
-```env
-ELEVENLABS_API_KEY=your_key_here
-ELEVENLABS_VOICE_ID=your_voice_id_here
+python3 -m venv venv && source venv/bin/activate
+pip install -r requirements.txt
 ```
 
 ## Run
@@ -50,7 +17,34 @@ ELEVENLABS_VOICE_ID=your_voice_id_here
 python jarvis.py
 ```
 
-Allow the microphone if Windows prompts you. Stop with **Ctrl+C**.
+Double clap, then say a command within 4s, e.g. "take a screenshot". Ctrl+C to stop.
+
+## Commands (v1)
+
+| Say | Action |
+| --- | --- |
+| lock | lock screen |
+| sleep | put Mac to sleep |
+| mute / unmute | system volume |
+| volume up / volume down | system volume |
+| screenshot | save to `~/Desktop/jarvis_screenshot.png` |
+| open spotify / open chrome / open cursor | launch app |
+
+Matching strips filler words (the/please/can/could/you/to/my) before matching, so
+"open the spotify", "open spotify please", "can you open spotify" all work.
+`open` commands match by app keyword (`APP_ALIASES` dict in `voice_commands.py`) —
+add a new app in one line. Other commands match by substring in `COMMANDS`.
+
+Swap the `COMMANDS`/`APP_ALIASES` tables in `voice_commands.py` for Home Assistant
+REST calls once real smart-home devices exist — recording/transcription code
+doesn't change.
+
+## Roadmap / not covered yet
+
+- Home Assistant integration (smart bulbs etc.) — parked until an HA instance exists.
+- Wake word ("Jarvis") instead of clap.
+- Offline/local speech-to-text (currently needs internet — Google Web Speech, no key).
+- More commands (add to `COMMANDS` or `APP_ALIASES` in `voice_commands.py`).
 
 ## Tuning
 
@@ -59,15 +53,19 @@ Edit the constants at the top of `jarvis.py`:
 | Constant      | Effect                                                            |
 | ------------- | ----------------------------------------------------------------- |
 | `SPIKE_RATIO` | Increase if you get false triggers; decrease if claps are missed. |
-| `COOLDOWN_S`  | Minimum time between two logged claps.                            |
+| `COOLDOWN_S`  | Minimum time between two detected claps.                          |
 | `BLOCK_MS`    | Larger = slightly less CPU, a bit less precise timing.            |
-| `MIN_RMS`     | Floor on how loud a block must be (helps in very quiet rooms).  |
+| `MIN_RMS`     | Floor on how loud a block must be (helps in very quiet rooms).    |
 | `SAMPLE_RATE` | Try `48000` if your device does not like `44100`.                 |
+
+`JARVIS_INPUT_DEVICE` env var: force a mic by index or name substring
+(list devices: `python -c "import sounddevice as sd; print(sd.query_devices())"`).
 
 ## Troubleshooting
 
-- **Wrong or quiet mic:** On startup the script probes your default Windows input. If it is silent, it **auto-selects** the loudest working mic. To force a specific device, set `JARVIS_INPUT_DEVICE` in `.env` (index or name substring from `sounddevice.query_devices()`).
-- **PortAudio / audio errors:** Update audio drivers or try another `SAMPLE_RATE`.
-- **No reaction to claps:** Lower `SPIKE_RATIO` slightly or speak/clap closer to the mic.
-- **Spam logs:** Raise `SPIKE_RATIO` or `COOLDOWN_S`.
-- **No welcome speech:** Set `ELEVENLABS_API_KEY` and `ELEVENLABS_VOICE_ID` in `.env` and restart the terminal so variables load.
+- **Wrong or quiet mic:** script probes the default input at startup; if silent,
+  it auto-selects the loudest working mic. Force one with `JARVIS_INPUT_DEVICE`.
+- **No reaction to claps:** lower `SPIKE_RATIO` or clap closer to the mic.
+- **Spam triggers:** raise `SPIKE_RATIO` or `COOLDOWN_S`.
+- **"Could not understand audio":** speak clearly right after the double clap;
+  needs internet (Google Web Speech). Swap for local Whisper if this gets flaky.
